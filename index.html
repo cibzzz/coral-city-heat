@@ -1,0 +1,188 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Coral City Heat</title>
+<style>
+  html, body { margin: 0; height: 100%; overflow: hidden; background: #14100e; }
+  body { font-family: "Arial Narrow", "Helvetica Neue", Arial, sans-serif; color: #f2ead8; }
+  #game-container { position: fixed; inset: 0; }
+  #game-container canvas { display: block; }
+  #status { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); white-space: nowrap; }
+
+  .hud { position: fixed; z-index: 5; pointer-events: none; }
+  .panel {
+    background: rgba(12, 14, 20, 0.62);
+    border: 1px solid rgba(242, 234, 216, 0.22);
+    border-radius: 6px;
+    padding: 8px 11px;
+    text-shadow: 0 1px 2px rgba(0,0,0,0.8);
+  }
+  .label { font-size: 11px; letter-spacing: 0.18em; text-transform: uppercase; color: #ffb46b; }
+
+  /* Top right: money, vitals, wanted level, clock. */
+  #hud-topright { top: 14px; right: 16px; text-align: right; min-width: 210px; }
+  #hud-cash { font-size: 30px; font-weight: 700; color: #8fe388; letter-spacing: 0.04em; }
+  #hud-stars { font-size: 22px; color: #ffd94a; letter-spacing: 0.12em; min-height: 26px; }
+  #hud-clock { font-size: 15px; color: #f2ead8; }
+  #hud-district { font-size: 13px; color: #bcd0dd; letter-spacing: 0.08em; text-transform: uppercase; }
+  .bar { height: 9px; background: rgba(255,255,255,0.16); border-radius: 4px; margin: 4px 0 2px; overflow: hidden; }
+  .bar > div { height: 100%; width: 100%; }
+  #hud-health-bar { background: #d94f3d; }
+  #hud-armour-bar { background: #7fa8c9; }
+
+  /* Top left: crew + mission tracker. */
+  #hud-topleft { top: 14px; left: 16px; width: 300px; }
+  #crew-panel { display: flex; gap: 8px; margin-bottom: 8px; }
+  .crew-face {
+    width: 44px; height: 44px; border-radius: 6px; background: rgba(12,14,20,0.62);
+    border: 1px solid rgba(242,234,216,0.3); display: flex; align-items: center; justify-content: center;
+    font-size: 19px; font-weight: 700; color: #ffd9a0;
+  }
+  #mission-panel .label { margin-bottom: 2px; }
+  #mission-title { font-size: 18px; font-weight: 700; }
+  #mission-objective { font-size: 14px; color: #e8e2d2; margin-top: 2px; }
+  #mission-meta { display: flex; justify-content: space-between; margin-top: 4px; font-size: 14px; }
+  #mission-timer { color: #ffd94a; font-weight: 700; }
+  #mission-pips { color: #ffb46b; letter-spacing: 0.3em; font-size: 13px; margin-top: 3px; }
+
+  /* Bottom left: police dispatch feed. */
+  #dispatch-panel { left: 16px; bottom: 16px; width: 320px; font-size: 13px; }
+  #dispatch-panel .label { color: #8fb4ff; }
+  #dispatch-list { margin-top: 3px; line-height: 1.45; color: #d7e2ee; }
+  #hud-radio { margin-top: 6px; font-size: 12px; color: #ffb46b; letter-spacing: 0.06em; }
+
+  /* Bottom right: minimap + speedo + weapon. */
+  #hud-bottomright { right: 16px; bottom: 16px; text-align: right; }
+  #minimap { border: 1px solid rgba(242,234,216,0.35); border-radius: 6px; background: rgba(12,14,20,0.62); }
+  #hud-speed { font-size: 30px; font-weight: 700; margin-top: 4px; }
+  #hud-speed small { font-size: 13px; color: #bcd0dd; }
+  #hud-vehicle { font-size: 13px; color: #e8e2d2; }
+  #hud-weapon { font-size: 15px; margin-top: 2px; color: #ffd9a0; }
+
+  /* Bottom centre: dialogue. */
+  #dialogue-box {
+    left: 50%; bottom: 108px; transform: translateX(-50%); width: 520px; max-width: 72vw;
+    display: none;
+  }
+  #dialogue-box .who { display: flex; align-items: center; gap: 9px; }
+  #dialogue-portrait {
+    width: 38px; height: 38px; border-radius: 50%; background: #3d6b8a; flex: none;
+    display: flex; align-items: center; justify-content: center; font-weight: 700; color: #fff;
+  }
+  #dialogue-name { font-size: 14px; font-weight: 700; color: #ffb46b; letter-spacing: 0.06em; }
+  #dialogue-text { font-size: 16px; margin-top: 5px; line-height: 1.35; }
+
+  /* Full-screen overlays. */
+  .overlay {
+    position: fixed; inset: 0; z-index: 20; display: none;
+    align-items: center; justify-content: center; flex-direction: column; text-align: center;
+    background: rgba(8, 8, 14, 0.55); pointer-events: none;
+  }
+  .overlay h1 { font-size: 74px; margin: 0; letter-spacing: 0.14em; text-transform: uppercase; }
+  .overlay p { font-size: 19px; color: #e8e2d2; }
+  #overlay-title { background: linear-gradient(180deg, rgba(198,90,84,0.35), rgba(8,8,14,0.72)); }
+  #overlay-title h1 { color: #ffd9a0; text-shadow: 0 4px 24px rgba(255,122,77,0.65); }
+  #overlay-title .sub { font-size: 22px; color: #ffb46b; letter-spacing: 0.3em; text-transform: uppercase; }
+  #overlay-wasted h1 { color: #d94f3d; }
+  #overlay-busted h1 { color: #8fb4ff; }
+  #overlay-pause h1 { font-size: 48px; color: #f2ead8; }
+</style>
+</head>
+<body>
+<div id="game-container" aria-label="Coral City Heat: a 3D open-world crime game"></div>
+
+<!-- Top left: crew faces + mission tracker -->
+<div class="hud" id="hud-topleft">
+  <div id="crew-panel"></div>
+  <div class="panel" id="mission-panel">
+    <div class="label">Mission</div>
+    <div id="mission-title">Free Roam</div>
+    <div id="mission-objective"></div>
+    <div id="mission-meta">
+      <span id="mission-distance"></span>
+      <span id="mission-timer"></span>
+    </div>
+    <div id="mission-pips"></div>
+  </div>
+</div>
+
+<!-- Top right: cash, stars, health/armour, clock -->
+<div class="hud panel" id="hud-topright">
+  <div id="hud-cash">$0</div>
+  <div id="hud-stars"></div>
+  <div class="label" style="text-align:left">Health</div>
+  <div class="bar"><div id="hud-health-bar"></div></div>
+  <div class="bar"><div id="hud-armour-bar"></div></div>
+  <div id="hud-health"></div>
+  <div id="hud-clock">17:24</div>
+  <div id="hud-district">Beachfront</div>
+</div>
+
+<!-- Bottom left: police dispatch -->
+<div class="hud panel" id="dispatch-panel">
+  <div class="label">CCPD Dispatch</div>
+  <div id="dispatch-list">All quiet.</div>
+  <div id="hud-radio">♪ Coral FM 98.4</div>
+</div>
+
+<!-- Bottom right: minimap, speed, weapon -->
+<div class="hud" id="hud-bottomright">
+  <canvas id="minimap" width="216" height="162"></canvas>
+  <div id="hud-speed">0 <small>km/h</small></div>
+  <div id="hud-vehicle"></div>
+  <div id="hud-weapon">Fists</div>
+</div>
+
+<!-- Bottom centre: dialogue -->
+<div class="hud panel" id="dialogue-box">
+  <div class="who">
+    <div id="dialogue-portrait">?</div>
+    <div id="dialogue-name"></div>
+  </div>
+  <div id="dialogue-text"></div>
+</div>
+
+<!-- Overlays -->
+<div class="overlay" id="overlay-title">
+  <div class="sub">Coral City</div>
+  <h1>Heat</h1>
+  <p>An original open-world crime story.<br>Press Enter to start &middot; WASD drive &middot; E enter car &middot; Shift run</p>
+</div>
+<div class="overlay" id="overlay-pause">
+  <h1>Paused</h1>
+  <p>Press P or Esc to resume</p>
+</div>
+<div class="overlay" id="overlay-wasted">
+  <h1>Wasted</h1>
+  <p id="wasted-note">The city collects its fee.</p>
+</div>
+<div class="overlay" id="overlay-busted">
+  <h1>Busted</h1>
+  <p id="busted-note">CCPD takes its cut.</p>
+</div>
+
+<p id="status" role="status" aria-live="polite"></p>
+
+<script src="vendor/three.min.js"></script>
+<script src="src/config.js"></script>
+<!-- src/random.js (kit starter) is an ES module and cannot run as a classic script;
+     the seeded RNG lives in src/config.js as CCH.createRandom. The file is kept as-is. -->
+<script src="src/city-map.js"></script>
+<script src="src/world.js"></script>
+<script src="src/render.js"></script>
+<script src="src/traffic.js"></script>
+<script src="src/pedestrians.js"></script>
+<script src="src/police-pursuit.js"></script>
+<script src="src/combat.js"></script>
+<script src="src/missions.js"></script>
+<script src="src/sound.js"></script>
+<script src="src/save-game.js"></script>
+<script src="src/input.js"></script>
+<script src="src/hud-minimap.js"></script>
+<script src="src/shots.js"></script>
+<script src="src/game.js"></script>
+<script src="src/main.js"></script>
+</body>
+</html>
